@@ -76,6 +76,8 @@ var obstacle_controls: VBoxContainer = null
 var place_obstacle_button: Button = null
 var clear_obstacle_button: Button = null
 var obstacle_visual: MeshInstance3D = null
+var obstacle_hud_notice: String = ""
+var obstacle_hud_notice_until_msec: int = 0
 
 var active_route_index: int = 1
 var simulation_running: bool = true
@@ -332,7 +334,11 @@ func _place_obstacle_pressed() -> void:
     )
     if obstacle_distance_m <= float(navigation.progress_m):
         return
-    service_coordinator.place_obstacle(obstacle_distance_m)
+    var placement: Dictionary = service_coordinator.place_obstacle(obstacle_distance_m)
+    if not bool(placement.get("valid", false)):
+        if str(placement.get("failure_reason", "")) == "obstacle_locked_lane_change":
+            obstacle_hud_notice = "OBSTACLE LOCKED - LANE CHANGE IN PROGRESS"
+            obstacle_hud_notice_until_msec = Time.get_ticks_msec() + 3000
     _update_obstacle_visual(service_coordinator.get_service_snapshot())
 
 func _clear_obstacle_pressed() -> void:
@@ -734,6 +740,11 @@ func _update_hud() -> void:
     if not hud_label:
         return
     var status_str = "RUNNING" if simulation_running else "PAUSED"
+    if not obstacle_hud_notice.is_empty():
+        if Time.get_ticks_msec() < obstacle_hud_notice_until_msec:
+            status_str += " | " + obstacle_hud_notice
+        else:
+            obstacle_hud_notice = ""
     if service_coordinator != null:
         var snapshot: Dictionary = service_coordinator.get_service_snapshot()
         var state = str(snapshot.get("service_state", "IDLE"))

@@ -18,6 +18,8 @@ func _run_tests() -> void:
 	await _test_rejected_bypass_holds_each_leg()
 	await _test_accepted_bypass_completes_each_leg()
 	await _test_rejected_hold_clears_and_completes_each_leg()
+	await _test_lane_change_obstacle_input_guard()
+	await _test_obstacle_inputs_in_other_states()
 	if failures == 0:
 		print("Phase 7G multi-route demo end-to-end tests passed: %d assertions." % assertions)
 		quit(0)
@@ -412,6 +414,79 @@ func _test_rejected_hold_clears_and_completes_each_leg() -> void:
 			demo.clear_obstacle_button.emit_signal("pressed")
 			var completed: bool = _demo_clear_and_finish(demo, tick + 180)
 			_expect(completed, leg + " clearing rejected hold resumes and completes journey")
+		demo.queue_free()
+		await process_frame
+
+func _test_lane_change_obstacle_input_guard() -> void:
+	for leg in ["TO_PICKUP", "TO_DESTINATION", "RETURNING_TO_SERVICE"]:
+		var demo: Node = _new_demo()
+		var tick: int = _prepare_leg(demo, leg, 1)
+		if tick >= 0:
+			for warmup in range(90):
+				_step(demo, tick + warmup)
+			tick += 90
+			_place_mid_accepted(demo)
+			var lane_started: bool = false
+			for index in range(1200):
+				var snapshot: Dictionary = _step(demo, tick + index)
+				if snapshot.lane_change_active:
+					lane_started = true
+					tick += index
+					break
+			_expect(lane_started, leg + " lane change starts before obstacle-input guard test")
+			if lane_started:
+				var before: Vector3 = demo.obstacle_visual.global_position
+				var result: Dictionary = demo.service_coordinator.place_obstacle(
+					demo.service_coordinator.active_obstacle.distance_along_route_m + 2.0
+				)
+				_expect(str(result.get("failure_reason", "")) == "obstacle_locked_lane_change",
+					leg + " Place obstacle is rejected during lane change")
+				_expect(demo.obstacle_visual.global_position.distance_to(before) <= 0.001,
+					leg + " visual box stays put when Place is rejected")
+				demo.clear_obstacle_button.emit_signal("pressed")
+				var bypass_survives: bool = true
+				for index in range(20):
+					var snapshot: Dictionary = _step(demo, tick + 1 + index)
+					if not snapshot.lane_change_active:
+						bypass_survives = false
+						break
+					if snapshot.blocked:
+						bypass_survives = false
+						break
+				_expect(bypass_survives, leg + " Clear keeps the installed bypass active")
+				var completed: bool = _demo_clear_and_finish(demo, tick + 21)
+				_expect(completed, leg + " Clear during lane change completes the journey")
+		demo.queue_free()
+		await process_frame
+
+func _test_obstacle_inputs_in_other_states() -> void:
+	var idle_demo: Node = _new_demo()
+	idle_demo._place_obstacle_pressed()
+	_expect(idle_demo.service_coordinator.active_obstacle == null,
+		"idle Place obstacle is ignored without an active route")
+	idle_demo.clear_obstacle_button.emit_signal("pressed")
+	_expect(idle_demo.service_coordinator.active_obstacle == null,
+		"idle Clear obstacle leaves the idle journey clear")
+	idle_demo.queue_free()
+	await process_frame
+
+	for leg in ["TO_PICKUP", "TO_DESTINATION", "RETURNING_TO_SERVICE"]:
+		var demo: Node = _new_demo()
+		var tick: int = _prepare_leg(demo, leg, 1)
+		if tick >= 0:
+			for warmup in range(30):
+				_step(demo, tick + warmup)
+			tick += 30
+			demo._place_obstacle_pressed()
+			var first_visible: bool = demo.obstacle_visual.visible
+			demo._place_obstacle_pressed()
+			_expect(first_visible && demo.obstacle_visual.visible,
+				leg + " Place remains usable outside lane change")
+			demo.clear_obstacle_button.emit_signal("pressed")
+			_expect(not demo.obstacle_visual.visible,
+				leg + " Clear removes the obstacle outside lane change")
+			var completed: bool = _demo_clear_and_finish(demo, tick + 1)
+			_expect(completed, leg + " journey completes after pre-bypass Place/Clear")
 		demo.queue_free()
 		await process_frame
 

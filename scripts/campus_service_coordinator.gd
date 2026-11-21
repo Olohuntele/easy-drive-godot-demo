@@ -369,6 +369,8 @@ func place_obstacle(
     segment_id: String = "",
     width_m: float = 1.8
 ) -> Dictionary:
+    if lane_change_active:
+        return _failure("obstacle_locked_lane_change")
     if not is_finite(distance_along_route_m) || not is_finite(length_m) || length_m < 0.0:
         return _failure("invalid_obstacle_data")
     var obstacle_position: Vector2 = navigator.get_point_at_distance(distance_along_route_m)
@@ -597,6 +599,9 @@ func _install_active_leg() -> Dictionary:
         _set_blocked(str(installation_failure.get("failure_reason", "route_installation_failed")))
         return installation_failure
 
+    lane_change_active = false
+    lane_change_wait_elapsed_s = 0.0
+    no_way_hold_active = false
     current_leg = leg
     current_destination_station_id = destination_station_id
     arrival_status = "EN_ROUTE"
@@ -639,6 +644,9 @@ func _certify_current_arrival(control: Dictionary) -> Dictionary:
         })
     current_leg = ""
     current_destination_station_id = ""
+    lane_change_active = false
+    lane_change_wait_elapsed_s = 0.0
+    no_way_hold_active = false
     arrival_status = "ARRIVED"
     last_failure_reason = ""
     return _record_step_result({
