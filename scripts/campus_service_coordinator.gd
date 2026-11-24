@@ -48,6 +48,7 @@ var active_obstacle: RefCounted = null
 var lane_change_active: bool = false
 var lane_change_wait_elapsed_s: float = 0.0
 var no_way_hold_active: bool = false
+var bypass_rejoin_distance_m: float = -1.0
 var offset_path_builder: RefCounted = null
 var road_width_m: float = RoadDimensions.ROAD_WIDTH_M
 
@@ -150,6 +151,19 @@ func step(delta: float, physics_tick_id: int = -1) -> Dictionary:
     _last_physics_tick_id = effective_tick_id
     elapsed_simulation_s += delta
 
+    if lane_change_active && bypass_rejoin_distance_m >= 0.0:
+        var rejoin_navigation: Dictionary = navigator.find_nearest_point(
+            Vector2(dynamics.position_x_m, dynamics.position_z_m),
+            true
+        )
+        if rejoin_navigation.get("valid", false) \
+            && float(rejoin_navigation.progress_m) >= bypass_rejoin_distance_m:
+            lane_change_active = false
+            lane_change_wait_elapsed_s = 0.0
+            no_way_hold_active = false
+            bypass_rejoin_distance_m = -1.0
+            _reproject_obstacle_for_navigator(navigator)
+
     if journey.state == PassengerJourney.BLOCKED:
         if blocked_reason.is_empty():
             _set_blocked(journey.blocked_reason)
@@ -196,6 +210,9 @@ func step(delta: float, physics_tick_id: int = -1) -> Dictionary:
                     dynamics.steering_limit_rad
                 )
                 if bypass.get("valid", false):
+                    var rejoin_point: Vector2 = navigator.get_point_at_distance(
+                        float(bypass.get("rejoin_distance_m", INF))
+                    )
                     var swap := replace_active_route(
                         bypass.centerline_points,
                         ROUTE_SAMPLES_PER_SEGMENT,
@@ -204,6 +221,17 @@ func step(delta: float, physics_tick_id: int = -1) -> Dictionary:
                     )
                     if swap.get("valid", false):
                         lane_change_active = true
+                        var bypass_rejoin_navigation: Dictionary = navigator.find_nearest_point(
+                            rejoin_point,
+                            true
+                        )
+                        bypass_rejoin_distance_m = float(
+                            bypass_rejoin_navigation.get("progress_m", -1.0)
+                        )
+                        navigator.find_nearest_point(
+                            Vector2(dynamics.position_x_m, dynamics.position_z_m),
+                            true
+                        )
                         lane_change_wait_elapsed_s = 0.0
                         no_way_hold_active = false
                         control = controller.update(dynamics, navigator, delta, false, null)
@@ -359,8 +387,70 @@ func get_service_snapshot() -> Dictionary:
         "lane_change_active": lane_change_active,
         "lane_change_wait_elapsed_s": lane_change_wait_elapsed_s,
         "lane_change_status": "CHANGING LANE" if lane_change_active else "",
-        "no_way_hold_active": no_way_hold_active
+        "no_way_hold_active": no_way_hold_active,
+        "obstacle_active": active_obstacle != null && active_obstacle.active,
+        "controller_obstacle_distance_m": active_obstacle.distance_along_route_m
+            if not lane_change_active && active_obstacle != null && active_obstacle.active
+            else INF,
+        "bypass_rejoin_distance_m": bypass_rejoin_distance_m
     }
+
+func _reproject_obstacle_for_navigator(target_navigator: RefCounted) -> Dictionary:
+    if active_obstacle == null || not active_obstacle.active:
+        return {"valid": true, "intersects": false, "distance_along_route_m": INF}
+    if target_navigator == null || not target_navigator.route_valid:
+        active_obstacle.distance_along_route_m = INF
+        return {"valid": false, "intersects": false, "distance_along_route_m": INF}
+
+    var progress_m: float = 0.0
+    var nearest: Dictionary = target_navigator.find_nearest_point(
+        Vector2(dynamics.position_x_m, dynamics.position_z_m),
+        true
+    )
+    if nearest.get("valid", false):
+        progress_m = maxf(float(nearest.progress_m), 0.0)
+
+    var obstacle_tangent: Vector2 = Vector2(
+        sin(active_obstacle.world_heading_rad),
+        cos(active_obstacle.world_heading_rad)
+    ).normalized()
+    var obstacle_right: Vector2 = Vector2(obstacle_tangent.y, -obstacle_tangent.x)
+    var distance_m: float = progress_m
+    while distance_m <= target_navigator.total_length_m + 0.0001:
+        var point: Vector2 = target_navigator.get_point_at_distance(distance_m)
+        var offset: Vector2 = point - active_obstacle.world_position_xz
+        var along_m: float = absf(offset.dot(obstacle_tangent))
+        var lateral_m: float = absf(offset.dot(obstacle_right))
+        var previous_point: Vector2 = target_navigator.get_point_at_distance(
+            maxf(distance_m - 0.1, 0.0)
+        )
+        var next_point: Vector2 = target_navigator.get_point_at_distance(
+            minf(distance_m + 0.1, target_navigator.total_length_m)
+        )
+        var tangent: Vector2 = (next_point - previous_point).normalized()
+        var right: Vector2 = Vector2(tangent.y, -tangent.x)
+        var vehicle_half_along: float = (
+            absf(tangent.dot(obstacle_tangent)) * OffsetPathBuilder.VEHICLE_LENGTH_M
+                + absf(right.dot(obstacle_tangent)) * OffsetPathBuilder.VEHICLE_WIDTH_M
+        ) * 0.5
+        var vehicle_half_lateral: float = (
+            absf(tangent.dot(obstacle_right)) * OffsetPathBuilder.VEHICLE_LENGTH_M
+                + absf(right.dot(obstacle_right)) * OffsetPathBuilder.VEHICLE_WIDTH_M
+        ) * 0.5
+        if along_m <= active_obstacle.length_m * 0.5 + vehicle_half_along \
+            + OffsetPathBuilder.LATERAL_MARGIN_M \
+            && lateral_m <= active_obstacle.width_m * 0.5 + vehicle_half_lateral \
+            + OffsetPathBuilder.LATERAL_MARGIN_M:
+            active_obstacle.distance_along_route_m = distance_m
+            return {
+                "valid": true,
+                "intersects": true,
+                "distance_along_route_m": distance_m
+            }
+        distance_m += 0.25
+
+    active_obstacle.distance_along_route_m = INF
+    return {"valid": true, "intersects": false, "distance_along_route_m": INF}
 
 func place_obstacle(
     distance_along_route_m: float,
@@ -402,6 +492,7 @@ func clear_obstacle() -> Dictionary:
     if not lane_change_active:
         lane_change_wait_elapsed_s = 0.0
         no_way_hold_active = false
+        bypass_rejoin_distance_m = -1.0
     return {"valid": true, "failure_reason": ""}
 
 ## Replaces the active route without changing the coordinator's physical state.
@@ -444,15 +535,6 @@ func replace_active_route(
     var candidate_navigator := RouteNavigator.new()
     if not candidate_navigator.set_route(centerline_points, samples_per_segment):
         return _failure("route_swap_route_invalid")
-    var projected_obstacle_distance: float = -1.0
-    if active_obstacle != null && active_obstacle.active:
-        var obstacle_projection: Dictionary = candidate_navigator.find_nearest_point(
-            active_obstacle.world_position_xz,
-            true
-        )
-        if not obstacle_projection.get("valid", false):
-            return _failure("route_swap_obstacle_projection_failed")
-        projected_obstacle_distance = float(obstacle_projection.progress_m)
 
     var pose_before := current_position
     var heading_before: float = current_heading
@@ -468,16 +550,19 @@ func replace_active_route(
         || absf(speed_before - speed_after) > 0.0001:
         return _failure("route_swap_changed_vehicle_state")
     if active_obstacle != null && active_obstacle.active:
-        active_obstacle.distance_along_route_m = projected_obstacle_distance
         active_obstacle.route_id = route_id
         active_obstacle.segment_id = str(segment_ids)
+    var obstacle_projection: Dictionary = _reproject_obstacle_for_navigator(navigator)
+    var projected_obstacle_distance: float = float(
+        obstacle_projection.get("distance_along_route_m", INF)
+    )
     return {
         "valid": true,
         "failure_reason": "",
         "state": journey.state,
         "route_id": route_id,
         "segment_ids": segment_ids.duplicate(),
-        "obstacle_reprojected": projected_obstacle_distance >= 0.0,
+        "obstacle_reprojected": is_finite(projected_obstacle_distance),
         "obstacle_distance_along_route_m": projected_obstacle_distance
     }
 
@@ -544,6 +629,7 @@ func _install_active_leg() -> Dictionary:
         lane_change_active = false
         lane_change_wait_elapsed_s = 0.0
         no_way_hold_active = false
+        bypass_rejoin_distance_m = -1.0
         last_failure_reason = ""
         return installation_request
 
@@ -602,6 +688,8 @@ func _install_active_leg() -> Dictionary:
     lane_change_active = false
     lane_change_wait_elapsed_s = 0.0
     no_way_hold_active = false
+    bypass_rejoin_distance_m = -1.0
+    _reproject_obstacle_for_navigator(navigator)
     current_leg = leg
     current_destination_station_id = destination_station_id
     arrival_status = "EN_ROUTE"
@@ -647,6 +735,7 @@ func _certify_current_arrival(control: Dictionary) -> Dictionary:
     lane_change_active = false
     lane_change_wait_elapsed_s = 0.0
     no_way_hold_active = false
+    bypass_rejoin_distance_m = -1.0
     arrival_status = "ARRIVED"
     last_failure_reason = ""
     return _record_step_result({
