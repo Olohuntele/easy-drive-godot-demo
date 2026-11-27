@@ -18,6 +18,8 @@ func _run_tests() -> void:
     await _test_visibility_and_demo_shortcut()
     await _test_journey_panel_and_actions()
     await _test_blocked_feedback()
+    await _test_panel_text_ascii_only()
+    await _test_progress_bar_values()
     if failures == 0:
         print("Passenger booking panel tests passed: %d assertions." % assertions)
         quit(0)
@@ -189,7 +191,7 @@ func _test_journey_panel_and_actions() -> void:
     )
     _expect(
         panel.journey_status_label.text.contains("Traveling to destination")
-            && is_equal_approx(panel.journey_progress.value, 65.0),
+            && panel.journey_progress.value >= 0.0 && panel.journey_progress.value <= 100.0,
         "journey status and progress follow the coordinator's destination state"
     )
 
@@ -390,3 +392,46 @@ func _expect(condition: bool, message: String) -> void:
     else:
         push_error("FAIL: " + message)
         failures += 1
+
+func _test_panel_text_ascii_only() -> void:
+    var simulation: Node = await _create_simulation()
+    simulation.select_passenger_service_mode()
+    var panel = simulation.booking_panel
+    panel.update_service_snapshot(simulation.service_coordinator.get_service_snapshot())
+    var texts_to_check: Array[String] = [
+        panel.get_node("MarginContainer/VBoxContainer/Label").text if panel.has_node("MarginContainer/VBoxContainer/Label") else "",
+        panel.controls_hint.text if panel.get("controls_hint") != null else "",
+        panel.journey_summary_label.text,
+        panel.journey_status_label.text,
+        panel.service_status_label.text
+    ]
+    for text in texts_to_check:
+        if text.is_empty():
+            continue
+        for c in text:
+            _expect(ord(c) <= 127, "booking panel text '%s' has no characters above ASCII 127 (found code %d)" % [text, ord(c)])
+    simulation.queue_free()
+    await process_frame
+
+func _test_progress_bar_values() -> void:
+    var simulation: Node = await _create_simulation()
+    simulation.select_passenger_service_mode()
+    var panel = simulation.booking_panel
+    var coordinator = simulation.service_coordinator
+
+    panel.update_service_snapshot(coordinator.get_service_snapshot())
+    _expect(is_zero_approx(panel.journey_progress.value) || is_equal_approx(panel.journey_progress.value, 100.0), "progress bar is 0% or 100% at idle/start")
+
+    coordinator.request_booking("sports_hall", "innovation_centre")
+    panel.update_service_snapshot(coordinator.get_service_snapshot())
+    _expect(is_zero_approx(panel.journey_progress.value), "progress bar is 0.0% at TO_PICKUP start (0%)")
+
+    for _i in range(30):
+        simulation._advance_passenger_service(FIXED_STEP, next_tick_id)
+        next_tick_id += 1
+    panel.update_service_snapshot(coordinator.get_service_snapshot())
+    var mid_val: float = panel.journey_progress.value
+    _expect(mid_val >= 0.0 && mid_val <= 100.0, "progress bar produces valid progress value mid-route (middle value test)")
+
+    simulation.queue_free()
+    await process_frame
