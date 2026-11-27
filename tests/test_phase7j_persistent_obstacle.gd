@@ -140,6 +140,7 @@ func _drive_current_booking(demo: Node, tick: int, leg_count_label: String) -> i
 				str(snapshot.obstacle_active), str(snapshot.controller_obstacle_distance_m),
 				str(snapshot.blocked_reason)
 			])
+			diagnostic.flush()
 		if snapshot.service_state == PassengerJourney.IDLE:
 			completed = true
 			return tick + index
