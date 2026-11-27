@@ -299,12 +299,14 @@ func _on_passenger_passenger_exit_requested() -> void:
 func _build_obstacle_controls() -> void:
     obstacle_controls = VBoxContainer.new()
     obstacle_controls.name = "ObstacleControls"
-    obstacle_controls.anchor_left = 1.0
-    obstacle_controls.anchor_right = 1.0
-    obstacle_controls.offset_left = -500.0
-    obstacle_controls.offset_right = -326.0
-    obstacle_controls.offset_top = 300.0
-    obstacle_controls.offset_bottom = 380.0
+    obstacle_controls.anchor_left = 0.0
+    obstacle_controls.anchor_top = 1.0
+    obstacle_controls.anchor_right = 0.0
+    obstacle_controls.anchor_bottom = 1.0
+    obstacle_controls.offset_left = 20.0
+    obstacle_controls.offset_right = 180.0
+    obstacle_controls.offset_top = -140.0
+    obstacle_controls.offset_bottom = -20.0
     obstacle_controls.add_theme_constant_override("separation", 5)
     canvas_layer.add_child(obstacle_controls)
 
@@ -740,6 +742,7 @@ func _update_hud() -> void:
     if not hud_label:
         return
     var status_str = "RUNNING" if simulation_running else "PAUSED"
+    var obstacle_line = ""
     if not obstacle_hud_notice.is_empty():
         if Time.get_ticks_msec() < obstacle_hud_notice_until_msec:
             status_str += " | " + obstacle_hud_notice
@@ -756,12 +759,16 @@ func _update_hud() -> void:
             status_str += " | NO CLEAR PATH - WAITING"
         elif bool(snapshot.get("obstacle_hold", false)):
             status_str += " | OBSTACLE AHEAD - HOLDING"
+        if bool(snapshot.get("obstacle_active", false)):
+            var rem_dist: float = float(snapshot.get("obstacle_remaining_distance_m", INF))
+            if is_finite(rem_dist) && rem_dist >= 0.0:
+                obstacle_line = "\nObstacle: %.1f m" % rem_dist
     var cam_str = "OVERVIEW" if camera_mode_overview else "FOLLOW"
-    var total_len: float = navigator.total_length_m if navigator else 0.0
     var text = (
-        "EASY DRIVE â€” PASSENGER SERVICE (5B.1)\n"
-        + "Status: %s | Cam: %s\n"
-        + "CONTROLS: [1]-[3] Manual Routes (Idle only) | [C] Cam | [Space] Pause | [R] Reset"
+        "EASY DRIVE - PASSENGER SERVICE (5B.1)\n"
+        + "Status: %s | Cam: %s"
+        + obstacle_line
+        + "\nCONTROLS: [1]-[3] Manual Routes (Idle only) | [C] Cam | [Space] Pause | [R] Reset"
     ) % [
         status_str,
         cam_str

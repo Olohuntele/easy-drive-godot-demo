@@ -384,6 +384,7 @@ func get_service_snapshot() -> Dictionary:
         "obstacle_hold": bool(last_control_result.get("obstacle_hold", false)),
         "obstacle_distance_m": last_control_result.get("obstacle_distance_m", INF),
         "obstacle_stop_distance_m": last_control_result.get("obstacle_stop_distance_m", INF),
+        "obstacle_remaining_distance_m": last_control_result.get("obstacle_remaining_distance_m", INF),
         "lane_change_active": lane_change_active,
         "lane_change_wait_elapsed_s": lane_change_wait_elapsed_s,
         "lane_change_status": "CHANGING LANE" if lane_change_active else "",
