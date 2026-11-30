@@ -20,6 +20,7 @@ func _initialize() -> void:
 func _run_tests() -> void:
     _test_controller_obstacle_hold_and_resume()
     _test_coordinator_booking_with_obstacle_clear()
+    _test_obstacles_inside_stopping_gap()
     if failures == 0:
         print("Phase 7A obstacle tests passed: %d assertions." % assertions)
         quit(0)
@@ -202,3 +203,29 @@ func _drive_until_state(
         if coordinator.journey.state == PassengerJourney.BLOCKED:
             return false
     return false
+
+func _test_obstacles_inside_stopping_gap() -> void:
+    var navigator := RouteNavigator.new()
+    navigator.set_route([Vector2.ZERO, Vector2(0.0, 100.0)], 20)
+    var dynamics := VehicleDynamics.new()
+    dynamics.max_speed = 10.0
+    dynamics.reset()
+    var controller := RouteFollowingController.new()
+
+    for distance_m in [5.0, 10.0, 12.0]:
+        var obstacle := RouteObstacle.new(distance_m, 4.0, "test-route", "test-segment")
+        var result: Dictionary = controller.update(
+            dynamics,
+            navigator,
+            FIXED_STEP,
+            false,
+            obstacle
+        )
+        _expect(
+            bool(result.get("obstacle_hold", false)),
+            "obstacle at %.1f m (inside or near stop gap) triggers hold" % distance_m
+        )
+        _expect(
+            float(result.get("requested_acceleration_mps2", 0.0)) <= 0.0,
+            "obstacle at %.1f m requests no positive acceleration" % distance_m
+        )

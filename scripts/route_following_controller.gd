@@ -194,13 +194,15 @@ func _get_obstacle_hold(
         return result
     if not is_finite(obstacle.distance_along_route_m) \
         || not is_finite(obstacle.length_m) \
-        || obstacle.length_m < 0.0:
+        || obstacle.length_m < 0.0 \
+        || obstacle.distance_along_route_m < 0.0 \
+        || obstacle.distance_along_route_m > route_length_m:
         return result
     var obstacle_remaining_m: float = obstacle.distance_along_route_m - progress_m
     if obstacle_remaining_m < 0.0 || obstacle_remaining_m > DETECTION_RANGE_M:
         return result
     var stop_distance_m: float = obstacle.distance_along_route_m - STOP_GAP_M
-    if stop_distance_m < 0.0 || stop_distance_m > route_length_m:
+    if stop_distance_m > route_length_m:
         return result
     result.hold = true
     result.obstacle_distance_m = obstacle.distance_along_route_m
