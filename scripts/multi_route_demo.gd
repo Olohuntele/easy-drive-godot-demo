@@ -82,6 +82,7 @@ var obstacle_hud_notice_until_msec: int = 0
 var active_route_index: int = 1
 var simulation_running: bool = true
 var route_active: bool = false
+var manual_route_active: bool = false
 var current_route_name: String = ""
 var current_route_segments: PackedStringArray = PackedStringArray()
 
@@ -134,21 +135,25 @@ func _input(event: InputEvent) -> void:
                 if _is_passenger_service_active():
                     print("[DEMO] Manual route 1 ignored: Passenger service is active.")
                 else:
+                    manual_route_active = true
                     _select_route(1)
             KEY_2, KEY_KP_2:
                 if _is_passenger_service_active():
                     print("[DEMO] Manual route 2 ignored: Passenger service is active.")
                 else:
+                    manual_route_active = true
                     _select_route(2)
             KEY_3, KEY_KP_3:
                 if _is_passenger_service_active():
                     print("[DEMO] Manual route 3 ignored: Passenger service is active.")
                 else:
+                    manual_route_active = true
                     _select_route(3)
             KEY_4, KEY_KP_4:
                 if _is_passenger_service_active():
                     print("[DEMO] Manual route 4 ignored: Passenger service is active.")
                 else:
+                    manual_route_active = true
                     _select_route(4)
             KEY_C:
                 _toggle_camera()
@@ -156,6 +161,22 @@ func _input(event: InputEvent) -> void:
                 _reset_simulation()
             KEY_SPACE:
                 simulation_running = !simulation_running
+
+static func evaluate_booking_request(shuttle_position_xz: Vector2, coordinator_position_xz: Vector2, is_manual_route_active: bool) -> Dictionary:
+    if is_manual_route_active:
+        return {
+            "allowed": false,
+            "failure_reason": "manual_route_active"
+        }
+    if shuttle_position_xz.distance_to(coordinator_position_xz) > 0.5:
+        return {
+            "allowed": false,
+            "failure_reason": "pose_mismatch"
+        }
+    return {
+        "allowed": true,
+        "failure_reason": ""
+    }
 
 func _is_passenger_service_active() -> bool:
     if service_coordinator == null:
@@ -271,8 +292,21 @@ func _select_route(index: int) -> void:
 func _on_passenger_booking_requested(pickup_station_id: String, destination_station_id: String) -> void:
     if service_coordinator == null:
         return
-    var result = service_coordinator.request_booking(pickup_station_id, destination_station_id)
     var snapshot = service_coordinator.get_service_snapshot()
+    var booking_gate = evaluate_booking_request(
+        Vector2(dynamics.position_x_m, dynamics.position_z_m),
+        snapshot.get("position_xz", Vector2.ZERO),
+        manual_route_active
+    )
+    if not booking_gate.get("allowed", false):
+        if booking_panel:
+            booking_panel.show_feedback_message(
+                "Press R to reset the shuttle to North Gate before booking.",
+                snapshot
+            )
+        return
+    var result = service_coordinator.request_booking(pickup_station_id, destination_station_id)
+    snapshot = service_coordinator.get_service_snapshot()
     if booking_panel:
         booking_panel.show_booking_result(result, snapshot)
         booking_panel.update_service_snapshot(snapshot)
@@ -376,6 +410,7 @@ func _update_obstacle_visual(snapshot: Dictionary) -> void:
     obstacle_visual.visible = true
 
 func _reset_simulation() -> void:
+    manual_route_active = false
     if service_coordinator != null:
         service_coordinator.clear_obstacle()
     if obstacle_visual:

@@ -224,6 +224,11 @@ func show_booking_result(result: Dictionary, snapshot: Dictionary) -> void:
     else:
         feedback_label.text = "Request rejected: %s." % _humanize_failure(reason)
 
+func show_feedback_message(message: String, snapshot: Dictionary) -> void:
+    _request_in_flight = false
+    update_service_snapshot(snapshot)
+    feedback_label.text = message
+
 func show_action_result(action: String, result: Dictionary, snapshot: Dictionary) -> void:
     _action_in_flight = false
     update_service_snapshot(snapshot)
