@@ -4,6 +4,8 @@ const MultiRouteDemo = preload("res://scripts/multi_route_demo.gd")
 
 var assertions: int = 0
 var failures: int = 0
+var booking_requested_hits: int = 0
+var boarding_requested_hits: int = 0
 
 func _initialize() -> void:
     call_deferred("_run_tests")
@@ -11,6 +13,7 @@ func _initialize() -> void:
 func _run_tests() -> void:
     await _test_booking_gate_pure_function()
     await _test_booking_refused_after_manual_route()
+    await _test_space_key_on_focused_booking_buttons()
 
     if failures == 0:
         print("Phase 7P reproduction tests passed: %d assertions." % assertions)
@@ -50,12 +53,76 @@ func _test_booking_refused_after_manual_route() -> void:
     demo.queue_free()
     await process_frame
 
+func _test_space_key_on_focused_booking_buttons() -> void:
+    var demo: Node = await _create_multi_route_demo()
+    var panel = demo.booking_panel
+    booking_requested_hits = 0
+    boarding_requested_hits = 0
+    panel.booking_requested.connect(_on_booking_requested)
+    panel.boarding_requested.connect(_on_boarding_requested)
+
+    panel.request_button.grab_focus()
+    await process_frame
+    var running_before_request: bool = demo.simulation_running
+    await _press_space()
+    var request_snapshot: Dictionary = demo.service_coordinator.get_service_snapshot()
+    _expect(
+        booking_requested_hits == 1 && not request_snapshot.get("active_booking", {}).is_empty(),
+        "pressing Space on focused Request Shuttle triggers booking action"
+    )
+    _expect(
+        demo.simulation_running == running_before_request,
+        "Space on focused Request Shuttle does not toggle simulation pause"
+    )
+
+    var synthetic_boarding_snapshot := {
+        "active_booking": {"origin_station_id": "north_gate", "destination_station_id": "library"},
+        "service_state": "BOARDING",
+        "arrival_certified": true,
+        "boarding_confirmed": false,
+        "exit_confirmed": false,
+        "blocked": false
+    }
+    panel.update_service_snapshot(synthetic_boarding_snapshot)
+    panel.board_button.grab_focus()
+    await process_frame
+    var running_before_board: bool = demo.simulation_running
+    await _press_space()
+    _expect(boarding_requested_hits == 1, "pressing Space on focused Board Shuttle triggers boarding action")
+    _expect(
+        demo.simulation_running == running_before_board,
+        "Space on focused Board Shuttle does not toggle simulation pause"
+    )
+
+    demo.queue_free()
+    await process_frame
+
 func _create_multi_route_demo() -> Node:
     var demo: Node = load("res://scenes/multi_route_demo.tscn").instantiate()
     root.add_child(demo)
     demo.set_physics_process(false)
     await process_frame
     return demo
+
+func _press_space() -> void:
+    var down := InputEventKey.new()
+    down.pressed = true
+    down.echo = false
+    down.keycode = KEY_SPACE
+    Input.parse_input_event(down)
+    await process_frame
+    var up := InputEventKey.new()
+    up.pressed = false
+    up.echo = false
+    up.keycode = KEY_SPACE
+    Input.parse_input_event(up)
+    await process_frame
+
+func _on_booking_requested(_pickup: String, _destination: String) -> void:
+    booking_requested_hits += 1
+
+func _on_boarding_requested() -> void:
+    boarding_requested_hits += 1
 
 func _expect(condition: bool, message: String) -> void:
     assertions += 1

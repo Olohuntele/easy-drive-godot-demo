@@ -157,10 +157,18 @@ func _input(event: InputEvent) -> void:
                     _select_route(4)
             KEY_C:
                 _toggle_camera()
+            KEY_ESCAPE:
+                _release_gui_focus()
             KEY_R:
                 _reset_simulation()
             KEY_SPACE:
-                simulation_running = !simulation_running
+                if get_viewport().gui_get_focus_owner() == null:
+                    simulation_running = !simulation_running
+
+func _release_gui_focus() -> void:
+    var focus_owner: Control = get_viewport().gui_get_focus_owner()
+    if focus_owner != null:
+        focus_owner.release_focus()
 
 static func evaluate_booking_request(shuttle_position_xz: Vector2, coordinator_position_xz: Vector2, is_manual_route_active: bool) -> Dictionary:
     if is_manual_route_active:
