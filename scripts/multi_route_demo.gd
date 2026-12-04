@@ -126,6 +126,7 @@ func _ready() -> void:
 
     _build_network_visuals()
     _select_route(1)
+    _restore_displayed_service_pose()
     print("[MULTI-ROUTE DEMO + PASSENGER SERVICE] Initialized successfully. Press 1-4 for manual routes, B-panel for bookings, C for camera, Space to pause, R to reset.")
 
 func _input(event: InputEvent) -> void:
@@ -297,6 +298,21 @@ func _select_route(index: int) -> void:
     _update_active_route_visuals()
     print("[MULTI-ROUTE DEMO] Selected Route %d: %s (Segments: [%s])" % [index, current_route_name, ", ".join(current_route_segments)])
 
+func _restore_displayed_service_pose() -> void:
+    var snapshot: Dictionary = service_coordinator.get_service_snapshot()
+    var position_xz: Vector2 = snapshot.position_xz
+    dynamics.reset(
+        position_xz.y,
+        0.0,
+        position_xz.x,
+        float(snapshot.heading_rad)
+    )
+    controller.reset()
+    route_active = false
+    if ego_car:
+        ego_car.position = Vector3(dynamics.position_x_m, 0.2, dynamics.position_z_m)
+        ego_car.rotation.y = dynamics.heading_rad
+
 func _on_passenger_booking_requested(pickup_station_id: String, destination_station_id: String) -> void:
     if service_coordinator == null:
         return
@@ -438,6 +454,7 @@ func _reset_simulation() -> void:
         if booking_panel:
             booking_panel.configure(network, service_coordinator.get_service_snapshot())
     _select_route(active_route_index)
+    _restore_displayed_service_pose()
 
 var active_route_mesh_instance: MeshInstance3D = null
 
