@@ -1,115 +1,78 @@
 # Easy Drive Godot Demo
 
-An independent Godot 4.7 Compatibility project demonstrating a campus shuttle
-and a coordinator-driven passenger-service journey. The project runs entirely in
-GDScript, with its scene resources contained in this repository.
+A simulation of an autonomous four-wheeled electric campus shuttle with a full passenger service: booking, pickup, boarding, destination, exit, return to North Gate, next booking. It is a software simulation only. It is separate from the C++ `vehicle-sim` repository and from the planned ESP32 miniature robot. The project is implemented in GDScript, with scene resources contained in this repository.
 
-## Run
+## What you can see
 
-Open this folder in Godot 4.7 and run the project. Its entry scene is
-`scenes/main.tscn`.
+- Route planning between four campus stations over a programmed road network, and route following with steering and vehicle dynamics.
+- Simulated obstacle-aware stopping: the shuttle stops at a safe gap, holds, and resumes when the obstacle is cleared.
+- Lane change around an obstacle when the road allows it. When it does not, the shuttle shows `NO CLEAR PATH - WAITING` and waits.
+- One passenger per trip, with a booking panel and a trip progress bar.
 
-## Demo
+## Requirements
 
-The scene includes a generated road, a four-wheeled vehicle, a follow camera,
-and a telemetry HUD. The existing GDScript simulation supports a blocked-road
-scenario, a clear-road destination scenario, manual driving, autonomous curve
-navigation, and a coordinator-driven passenger-service demonstration.
+- Godot 4.7.2 (standard build), Compatibility renderer.
 
-- `1`: blocked-road scenario
-- `2`: clear-road scenario
-- `3`: manual steering demonstration
-- `4`: autonomous route following
-- `5` / `6` / `7`: LEFT / RIGHT / S-CURVE route variants in Mode 4
-- `8`: start an independent Mode 5 passenger service shuttle at North Gate
-- `Space` or `Enter`: toggle autonomous/manual control
-- `W` / Up: accelerate in manual mode
-- `S` / Down: brake in manual mode
-- `A` / `D`: steer in manual mode
-- `R`: reset the simulation
+## Run the demo
 
-Existing driving modes and vehicle dynamics are preserved. Mode 5 adds a
-separate coordinator-driven passenger-service demonstration without changing
-the vehicle physics model.
+Open the project in Godot and run `scenes/multi_route_demo.tscn`, or from PowerShell (set `$GODOT` to your Godot console executable):
 
-### Mode 5 — passenger service demo
+    $GODOT = "<path to Godot_v4.7.2-stable_win64_console.exe>"
+    & $GODOT --path . --scene res://scenes/multi_route_demo.tscn
 
-Mode 5 uses `CampusServiceCoordinator` as the sole motion authority while
-active. Its `VehicleDynamics` state drives the visible shuttle and the existing
-smoothed follow camera; the legacy mode dynamics are not stepped in parallel.
-The demonstration booking is fixed to Sports Hall pickup, Innovation Centre
-destination, and North Gate service return. There is no booking form.
+## Run the tests
 
-- `B`: request the demonstration booking
-- `E`: confirm boarding after certified arrival at Sports Hall
-- `X`: confirm passenger exit after certified arrival at Innovation Centre
-- `R`: reinitialize only when the service shuttle is available and stopped at North Gate
-- `1`–`4`: return to an existing mode only when no booking is active
+From the repository root:
 
-On Mode 5 entry, a fresh service coordinator initializes its own stopped
-shuttle at the actual North Gate position and aligns it once to the legal
-outgoing campus-road tangent. The legacy vehicle state is left unchanged. If a
-legacy demonstration was moving, it is suspended while Mode 5 is active; only
-the coordinator advances. Later route handoffs preserve service-shuttle
-position, heading, and speed; no reset or alignment occurs between journey
-legs.
+    & $GODOT --headless --path . --script tests/test_mode4_integration.gd
+    & $GODOT --headless --path . --script tests/test_mode5_integration.gd
+    & $GODOT --headless --path . --script tests/test_multi_route_rendering.gd
+    & $GODOT --headless --path . --script tests/test_multi_route_demo.gd
 
-The Mode 5 HUD shows booking, journey, route leg, target, speed, arrival/
-confirmation status, and service availability. An occupied or blocked booking
-cannot be reset or abandoned by switching modes. Pressing `8` during an active
-Mode 5 journey does not restart it. Its lightweight 3D roads are generated from
-`CampusNetwork` segments, the active highlight uses the coordinator's installed
-`RouteNavigator` centerline, and a top-right plan map labels the four stations.
-The visualization does not certify road-width containment or physical lane
-keeping.
+Together these are the required assertion gate. Newer phase tests (for example `tests/test_phase7p_reproduction.gd`) are run the same way.
+
+## Controls
+
+- Booking panel: Request Shuttle, Board Shuttle, Exit Shuttle.
+- Obstacle buttons (bottom-left): Place obstacle puts a box on the road ahead; Clear obstacle removes it.
+- Keys: `1`-`4` manual routes (idle only), `C` camera, `Space` pause, `R` reset to North Gate, `Esc` release UI focus.
+- `Space` is ignored while a booking button has keyboard focus.
+
+## Architecture notes
 
 ### Manual visual check
 
-1. Run the project in the Godot GUI and press `8` from any legacy mode, including while its shuttle is away from North Gate.
-2. Press `B` and watch the shuttle follow the highlighted route to Sports Hall.
-3. Confirm `E` is accepted only after the HUD says pickup arrival is certified.
-4. Watch the route highlight change; confirm the shuttle drives to Innovation Centre.
-5. Confirm `X` is accepted only after destination arrival is certified.
-6. Watch the return leg and verify the booking becomes available only at North Gate.
-7. Check the follow camera, campus road/map and station alignment, and continuity at route handoffs.
-8. Try `1`–`4` after the return; verify Modes 1–4 and the Mode 4 route variants still work.
+1. Run `scenes/multi_route_demo.tscn` in the Godot GUI.
+2. Choose different pickup and destination stops in the booking panel and request a shuttle. Confirm the panel shows the selected trip and progress.
+3. Check that the journey moves through pickup, boarding, destination, exit, and return-to-service. Board Shuttle appears at certified pickup arrival; Exit Shuttle appears at certified destination arrival.
+4. After selecting a manual route with `1`-`4`, try requesting a booking. The request should be refused with reset guidance. Press `R` to reset to North Gate before booking.
+5. Use Place obstacle and Clear obstacle. The shuttle should brake and hold for stored obstacle data; if a safe lane bypass is available it can proceed around the obstacle. Otherwise it reports `NO CLEAR PATH - WAITING`. Clearing the obstacle lets the route continue.
+6. Try both Sports Hall to Innovation Centre and Library to North Gate; check camera tracking, map/station alignment, and route handoff continuity.
 
-## Passenger service foundation
+### Passenger service foundation
 
-The standalone `ShuttleDispatcher` and `PassengerJourney` scripts validate
-one booking at a time and model pickup, boarding, destination, drop-off, and
-return-to-service transitions. Mode 5 connects them to the running scene
-through `CampusServiceCoordinator`.
-The dispatcher requires valid pickup, passenger, and return routes; the
-journey returns route-install requests for an external `RouteNavigator` caller
-and requires that caller to confirm installation without changing vehicle
-pose. Station arrival is accepted only with controller certification (or a
-validated stationary pickup), stop proximity, low speed, valid localization,
-and no manual intervention.
+The standalone `ShuttleDispatcher` and `PassengerJourney` scripts validate one booking at a time. The journey states are `IDLE`, `ASSIGNED`, `TO_PICKUP`, `BOARDING`, `TO_DESTINATION`, `DROPOFF`, `RETURNING_TO_SERVICE`, and `BLOCKED`. `CampusServiceCoordinator` connects the booking and journey logic to route planning and execution.
 
-For route handoffs after the shuttle has moved, use
-`CampusRoutePlanner.plan_route_from_pose()` with the actual station position
-and heading, then pass that route to
-`PassengerJourney.request_next_route_installation()`. The dispatcher reserves
-station-to-station route availability but cannot predict later arrival
-headings; each leg should be selected from the then-current vehicle pose.
+The dispatcher requires valid pickup, destination, and return routes. The journey requests route installation from its caller, which installs the centerline and confirms the result without resetting the vehicle pose. Station arrival requires certified route-following telemetry (or a validated stationary pickup/return), localization, proximity to the expected stop, speed at or below the arrival tolerance, and no manual intervention.
 
-## Passenger journey coordinator
+For route handoffs after the shuttle has moved, use `CampusRoutePlanner.plan_route_from_pose()` with the actual station position and heading, then pass that route to `PassengerJourney.request_next_route_installation()`. The dispatcher reserves station-to-station route availability but cannot predict later arrival headings; each leg is selected from the then-current vehicle pose.
 
-`CampusServiceCoordinator` connects the dispatcher and journey state machine
-to pose-aware route planning, `RouteNavigator`, `RouteFollowingController`, and
-`VehicleDynamics`. It remains testable headlessly and powers the visual Mode 5
-demonstration in `scenes/main.tscn`.
+### Passenger journey coordinator
 
-Create a coordinator and call `initialize_service(station_id, position_xz,
-heading_rad)` once with the shuttle's initial pose at its service station.
-Then use `request_booking(pickup_station_id, destination_station_id)`,
-`step(delta)`, `confirm_boarding()`,
-`confirm_passenger_exit()`, and `get_service_snapshot()`. Provide a unique
-non-negative physics tick ID as an optional second `step()` argument for
-custom/headless loops; otherwise the coordinator uses Godot's current physics
-frame to reject duplicate calls within that tick. Arrival and return-to-service
-are certified from controller telemetry and the actual dynamics snapshot;
-route handoffs do not reset or modify vehicle pose. Failed route execution,
-manual interruption, or lost localization leaves the booking reserved in a
-blocked state.
+`CampusServiceCoordinator` connects the dispatcher and journey state machine to pose-aware route planning, `RouteNavigator`, `RouteFollowingController`, and `VehicleDynamics`. It is testable headlessly and powers the service demo in `scenes/multi_route_demo.tscn` and passenger service mode in `scenes/main.tscn`.
+
+Initialize a coordinator with `initialize_service(station_id, position_xz, heading_rad)`, then use `request_booking(pickup_station_id, destination_station_id)`, `step(delta)`, `confirm_boarding()`, `confirm_passenger_exit()`, and `get_service_snapshot()`. An optional unique non-negative physics tick ID on `step()` rejects duplicate calls within that tick; otherwise the coordinator uses Godot's current physics frame. Arrival and return-to-service are certified from controller telemetry and the dynamics snapshot. Route handoffs preserve vehicle pose. A failed route, manual intervention, or lost localization can leave an active booking blocked.
+
+In the multi-route demo, booking is refused while a manual route is active or when the displayed shuttle and coordinator poses differ by more than 0.5 m. Press `R` to reset the shuttle to North Gate before booking.
+
+Obstacle placement is stored simulation data, not sensed. The route controller holds for an obstacle within its detection range and stopping gap. After a hold, the coordinator attempts a lane bypass when the road and rejoin area permit it; otherwise it waits with `NO CLEAR PATH - WAITING` until the obstacle is cleared.
+
+## Known limitations
+
+- Simulation only. No real sensors: the shuttle knows its exact position, and obstacles are stored data, not sensed.
+- Lane change around an obstacle needs enough space and a clear zone (not near a junction, station or route end). Otherwise the shuttle holds and waits.
+- No re-routing around a blocked road; the shuttle waits instead.
+- No station brake: the shuttle may creep up to 0.1 m/s at a station.
+- Four stations and a single shuttle. One passenger per trip.
+- Booking is a demo panel. A QR-code booking website and online payment are planned, not built.
+- Press `R` when switching between manual routes and service mode.
