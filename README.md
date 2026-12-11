@@ -3,6 +3,15 @@
 Easy Drive simulates an autonomous four-wheeled electric campus shuttle with a full passenger service: booking, pickup, boarding, destination, exit, return to North Gate, and next booking.
 This is a simulation only.
 It is separate from the C++ vehicle-sim repository and the planned ESP32 miniature robot.
+The control ideas are shown here first, in simulation.
+
+## The Easy Drive repositories
+
+Easy Drive is a proposed autonomous electric campus shuttle. It is split into three repositories on purpose, so each stays small and clear. They share one design, not one codebase.
+
+- vehicle-sim: main structure for the real vehicle (control core, booking backend, firmware). https://github.com/Olohuntele/vehicle-sim
+- easy-drive-godot-demo (this repository): visual simulation of the full passenger service.
+- easy-drive-mini-prototype: planned miniature ESP32 robot on a model campus. Not built yet.
 
 ## Status
 
@@ -85,8 +94,8 @@ Together these are the required automated test gate. Newer phase tests (for exam
 - Lane change around an obstacle needs enough space and a clear zone (not near a junction, station or route end). Otherwise the shuttle holds and waits.
 - No re-routing around a blocked road; the shuttle waits instead.
 - No station brake: the shuttle may creep up to 0.1 m/s at a station.
-- Four stations and a single shuttle. One passenger per trip.
-- Booking is a demo panel. A QR-code booking website and online payment are planned, not built.
+- Four stations and a single shuttle. One passenger per trip is a simulation simplification; real shuttle capacity is undecided.
+- Booking is a demo panel. The booking web page and backend in vehicle-sim are not connected to this demo. QR-code booking and online payment are planned, not built.
 - Press `R` when switching between manual routes and service mode.
 
 ## Roadmap
